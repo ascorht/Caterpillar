@@ -1,30 +1,35 @@
 # 애벌레 하강 프로토타입 설계
 
 ## 조작
+
 - A / D: 이동. 실에 매달리면 해당 방향으로 진자 가속.
 - Space: 발판에서 점프.
-- 발판에 선 상태에서 마우스 왼쪽 버튼을 길게 누르면 현재 발판 위치에 실을 고정하고 아래로 방출한다. 마우스 위치는 사용하지 않는다.
+- 발판에서 왼쪽 버튼을 누르고 있으면 그 자리에서 실이 풀리며 하강한다. 오른쪽 버튼을 먼저 누른 경우에는 왼쪽 버튼을 유지한 채 오른쪽 버튼을 떼는 순간 발판과 스태미나 조건을 확인하고 방출을 시작한다.
 - 왼쪽 버튼을 놓거나 스태미나가 모두 소진되면 실에서 떨어진다. 이때의 속도로 날아간다.
-- 왼쪽 버튼을 유지한 채 오른쪽 버튼을 누르고 있는 동안 실을 빠르게 회수한다. 오른쪽 버튼을 놓으면 회수한 길이를 유지하며, 다시 누르면 회수한다. 다른 발판이 경로를 막으면 회수가 중단된다. 왼쪽 버튼을 놓거나 스태미나가 소진되면 회수 중에도 실에서 떨어진다.
-- R: 다시 시작. 체력이 0이면 실패, 맨 아래 지면에 착지하면 클리어.
+- 왼쪽 버튼을 유지한 채 오른쪽 버튼을 누르면 실이 감기고, 오른쪽 버튼만 놓으면 현재 길이에서 다시 풀린다. 회수 경로가 다른 발판에 막히면 현재 길이로 매달린다. 출발점까지 전부 감으면 연결이 끝나며 다음 방출은 새 왼쪽 클릭으로 시작한다.
+- R을 누르면 씬을 다시 시작한다. 맨 아래 지면에 착지하면 클리어하며 체력이 바닥나거나 지면 아래로 15유닛 넘게 떨어지면 실패한다.
 
-## 플레이어 기본 스탯
-| 항목 | 기본값 | 설명 |
+## SampleScene 플레이어 스탯
+
+플레이에 적용되는 값은 `Caterpillar`의 **Player Controller → Stats**에 저장된다.
+
+| 항목 | 씬 적용값 | 설명 |
 |---|---:|---|
 | 최대 체력 / 스태미나 | 100 / 100 | 장애물과 낙하 피해로 체력이 감소 |
 | 이동 속도 | 5 | 초당 유닛 |
 | 점프 높이 / 중력 | 2.5 / 20 | 점프 초기 속도는 `sqrt(2 × 중력 × 높이)`로 산출 |
 | 안전 착지 속도 / 피해량 | 12 / 초과 속도당 5 | 착지 시 아래 방향 속도 기준 |
-| 최대 실 길이 / 방출 속도 / 회수 속도 | 18 / 4 / 12 | 유닛, 유닛/초, 유닛/초 |
+| 최대 실 길이 / 방출 속도 / 회수 속도 | 8 / 4 / 9 | 최대 8유닛, 초당 4유닛 방출, 초당 9유닛 회수. 새 `PlayerStats`의 코드 초기값은 각각 18 / 4 / 12 |
 | 최대 진자 각도 | 75도 | 수직 아래 방향 기준 양쪽 |
 | 진자 가속 / 감쇠 / 최대 속도 | 15 / 0.15 / 12 | 입력에 의한 접선 가속, 초당 감쇠율, 속도 제한 |
-| 실 유지 소모 / 지상 회복 | 8 / 15 | 스태미나/초. 회수가 실제 진행되는 동안에는 소모하지 않으며 발판에 막혀 매달려 있으면 소모 |
+| 실 유지 소모 / 지상 회복 | 8 / 15 | 방출·매달림 중 초당 8 소모, 지상에서 초당 15 회복. 느슨한 실을 포함해 감는 동안 소모는 0이며, 회수가 막히면 매달림 소모가 적용된다. |
 | 장애물 피해 / 재피해 간격 | 20 / 1초 | 장애물에 닿은 동안 적용 |
 
-진자 가속·감쇠·최대 속도와 스태미나 소모·회복, 회수 속도를 추가했다. 실전 플레이 전 초기 조정값이며, 42단으로 구성한 코스의 약 5분 플레이 목표는 실측 및 난이도 조정이 필요하다. 공중 이동 가속은 4, 지상 가속은 40으로 하여 실 해제 직후의 속도가 즉시 사라지지 않는다.
+공중 이동 가속은 4, 지상 가속은 40유닛/초²다. 실을 놓은 직후에는 공중 가속이 적용되어 진자 속도를 이어받는다.
 
 ## 클래스 다이어그램
-아래는 구현과 동일한 주요 필드·속성·메서드다. Unity 이벤트 메서드도 포함한다. `PlayerStats`는 각 플레이어 인스턴스의 기본값을 보유한다.
+
+`PrototypeBootstrap.Awake()`가 씬의 플레이어·실·세션·HUD를 초기화하고 카메라 대상을 지정한 뒤 맵 생성을 호출한다. 실 입력은 `SilkController.Update()`에서 읽고, 길이와 진자 운동은 `FixedUpdate()`에서 계산한다. 그 프레임의 모델 자세가 결정된 뒤 `LateUpdate()`에서 실 끝점을 입 기준점에 맞춘다.
 
 ```mermaid
 classDiagram
@@ -85,7 +90,7 @@ class SilkController {
  -Vector2 anchor
  -Collider2D source, ignoredSource
  -LineRenderer line
- -bool beginRequested, held, retractHeld, holdLength
+ -bool beginRequested, held, retractHeld
  +Initialize(owner)
  -Update()
  -LateUpdate()
@@ -143,7 +148,12 @@ class PrototypeHUD {
 PrototypeBootstrap --> LevelGenerator
 PrototypeBootstrap --> PlayerController
 PrototypeBootstrap --> GameSession
-PlayerController --> PlayerStats
+PrototypeBootstrap --> SilkController
+PrototypeBootstrap --> PrototypeHUD
+PrototypeBootstrap --> CameraFollow
+LevelGenerator ..> Hazard : CreateHazard()
+PlayerController *-- PlayerStats : stats
+PlayerController --> GameSession : Lose()
 PlayerVisualAnimator --> PlayerController
 PlayerVisualAnimator --> SilkController
 PlayerController --> SilkController
@@ -151,22 +161,45 @@ SilkController --> PlayerController
 Hazard --> PlayerController
 GameSession --> PlayerController
 GameSession --> GameState
-CameraFollow --> PlayerController
+CameraFollow --> Transform : target
 PrototypeHUD --> GameSession
 PrototypeHUD --> PlayerController
 PrototypeHUD --> SilkController
 ```
 
-## 실행 방법
-Unity 6000.3.9f1에서 `Assets/Scenes/SampleScene.unity`를 열고 Play를 누른다. 플레이어, 플레이어의 물리·실 컴포넌트, 게임 관리자, 카메라는 씬에 미리 배치되어 있으며 Inspector에서 확인할 수 있다. 발판과 장애물만 플레이 시작 시 생성되고 빌드 씬에도 같은 초기화가 적용된다. 플레이어 스탯은 Caterpillar의 PlayerController에서 조정한다. 플레이어는 기존 Player 프리팹의 스킨 메시를 사용한다. PlayerVisualAnimator가 원본 본의 기준 자세를 보존하면서 연속된 본 7개와 시각 루트에 이동·점프 상승·낙하·매달림 포즈를 절차적으로 적용한다. 본 역할과 모델 정면은 실제 플레이 화면 확인 후 조정이 필요하다. 물리 충돌과 움직임은 기존 2D 물리를 사용하며 발판은 Unity 큐브로 생성한다.
+## 실 조작 상태 전이
 
+왼쪽 버튼을 계속 누른 채 실 길이를 조절하는 흐름이다. 최대 길이에 도달하면 길이를 유지한 채 진자 운동을 계속한다.
 
+```mermaid
+stateDiagram-v2
+    state "연결 해제" as Free
+    state "방출·매달림" as Extend
+    state "회수" as Reel
+    state "회수가 막혀 매달림" as Blocked
+    [*] --> Free
+    Free --> Extend : 발판에서 왼쪽 클릭, 오른쪽 버튼 해제, 스태미나 있음
+    Extend --> Reel : 오른쪽 버튼 누름
+    Reel --> Extend : 오른쪽 버튼 뗌
+    Reel --> Blocked : 다른 발판이 회수 경로를 막음
+    Blocked --> Reel : 오른쪽 유지 중 경로가 열림
+    Blocked --> Extend : 오른쪽 버튼 뗌
+    Extend --> Free : 왼쪽 해제 또는 스태미나 소진
+    Blocked --> Free : 왼쪽 해제 또는 스태미나 소진
+    Reel --> Free : 출발점 도착 또는 왼쪽 해제
+```
 
+## 실행과 코스
 
+Unity 6000.3.9f1에서 [SampleScene](../Assets/Scenes/SampleScene.unity)을 열고 Play를 누른다. 플레이어와 물리·실 컴포넌트, 게임 관리자, 카메라는 씬에 미리 배치되어 있다. 시작 시 나무 배경, 출발 발판, 6유닛 간격의 가지 42단, 가시 13개, 지면(`y = -258`)이 생성된다. 코스의 목표 플레이 시간은 약 5분이며 완주 시간은 아직 실측하지 않았다.
 
+## 플레이어 모델과 입 기준점
 
+`Caterpillar`는 2D 물리와 조작을 담당한다. 자식 `Player`는 스킨 메시 프리팹이다. [PlayerVisualAnimator](../Assets/Scripts/PlayerVisualAnimator.cs)는 지상 이동, 점프 상승, 낙하에 따라 시각 루트와 `bone_5`~`bone_11`의 자세를 바꾼다. 실이 연결되면 대기 동작을 사용하고 머리 방향(모델 로컬 `-Z`)을 실의 고정점 쪽으로 돌린다. 실이 짧아 방향을 정하기 어려운 구간에서는 직전 자세를 유지한다.
 
-## 실 시각 기준점 조정
-`SampleScene`의 `Caterpillar > Player > Silk Emission Point (adjust to mouth)`를 선택해 로컬 위치를 조절한다. 화면에서 기존 +Z 기준점이 꼬리에 붙는 것을 확인해 기준점을 반대편 -Z로 옮겼다. 정확한 입 좌표는 실제 플레이 화면에서 미세 조정해야 한다. `PlayerVisualAnimator`의 `Model Length Axis`는 모델의 로컬 길이 방향과 입을 향하는 부호를 조절한다. 실이 연결된 동안 시각 모델은 대기 포즈를 유지하며 실 방향에 정렬된다. 입 기준점이 고정점에 매우 가까워 방향이 불안정할 때는 마지막 안정 자세를 유지하고, 충분히 멀어지면 점진적으로 정렬한다. 선의 끝점만 기준점으로 옮기므로 진자 물리의 고정점과 충돌체는 그대로다.
+실의 화면상 끝점은 **Caterpillar → Player → Silk Emission Point (adjust to mouth)**에서 조절한다. 씬에 저장된 로컬 위치는 `(0, 0.4, -0.55)`다. 물리 고정점은 실을 시작한 순간의 플레이어 강체 위치다. 입 표면과 선의 정확한 일치는 플레이 화면에서 확인해야 한다.
 
+## 검증 범위
 
+- Unity 6000.3.9f1에서 패키지 임포트와 스크립트 컴파일을 확인했다. 플레이 모드에서 플레이어 착지, 장애물 13개와 지면 생성, 씬 재시작 후 재착지를 확인했다.
+- 같은 씬의 플레이 모드 입력 검사에서 좌클릭 시작 요청 취소, 우클릭 중 신규 방출 억제, 우클릭 해제 후 방출 시작, 두 차례의 회수·재방출, 회수 중 좌클릭 해제를 확인했다. 길이 변화는 씬의 방출·회수 속도를 기준으로 검사했다.

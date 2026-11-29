@@ -16,7 +16,7 @@ namespace CaterpillarPrototype
         private Vector2 anchor;
         private Collider2D source, ignoredSource;
         private LineRenderer line;
-        private bool beginRequested, held, retractHeld, holdLength;
+        private bool beginRequested, held, retractHeld;
 
         public void Initialize(PlayerController owner)
         {
@@ -28,9 +28,11 @@ namespace CaterpillarPrototype
         {
             var mouse = Mouse.current;
             held = mouse != null && mouse.leftButton.isPressed;
-            if (mouse != null && mouse.leftButton.wasPressedThisFrame) beginRequested = true;
             retractHeld = mouse != null && mouse.rightButton.isPressed;
-
+            if (!held)
+                beginRequested = false;
+            else if (!Attached && mouse.leftButton.wasPressedThisFrame)
+                beginRequested = true;
         }
         private void LateUpdate()
         {
@@ -44,16 +46,25 @@ namespace CaterpillarPrototype
         private void FixedUpdate()
         {
             RestoreIgnoredWhenClear();
-            if (!player.IsPlaying) { if (Attached) ReleaseSilk(); return; }
-            if (!Attached && beginRequested && held && player.Grounded && player.Stamina > 0 && ignoredSource == null) BeginSilk();
-            beginRequested = false;
-            if (!Attached) return;
+            if (!player.IsPlaying)
+            {
+                beginRequested = false;
+                if (Attached) ReleaseSilk();
+                return;
+            }
+            if (!Attached)
+            {
+                if (!beginRequested || retractHeld) return;
+                beginRequested = false;
+                if (!held || !player.Grounded || player.Stamina <= 0 || ignoredSource != null) return;
+                BeginSilk();
+                if (!Attached) return;
+            }
             // Releasing the left button or exhausting stamina always detaches, including during retraction.
             if (!held || player.Stamina <= 0f) { ReleaseSilk(); return; }
             if (retractHeld)
             {
                 Retracting = true;
-                holdLength = true;
                 player.Body.gravityScale = 0;
                 if (RetractSilk()) return;
                 // An obstructed reel behaves like hanging at the current fixed length.
@@ -72,14 +83,14 @@ namespace CaterpillarPrototype
         private void BeginSilk()
         {
             source = player.Ground; if (source == null) return;
-            anchor = player.Body.position; Length = 0.05f; Attached = true; Retracting = false; holdLength = false;
+            anchor = player.Body.position; Length = 0.05f; Attached = true; Retracting = false;
             Physics2D.IgnoreCollision(player.Collider, source, true); ignoredSource = source;
             player.Body.linearVelocity = Vector2.zero;
         }
         private void UpdateSilk()
         {
             var stats = player.Stats; float dt = Time.fixedDeltaTime;
-            if (!holdLength) Length = Mathf.Min(stats.maxSilkLength, Length + stats.silkExtendSpeed * dt);
+            if (!retractHeld) Length = Mathf.Min(stats.maxSilkLength, Length + stats.silkExtendSpeed * dt);
             Vector2 delta = player.Body.position - anchor;
             if (delta.sqrMagnitude < 0.0001f) delta = Vector2.down * 0.001f;
             Vector2 radial = delta.normalized;
@@ -97,7 +108,7 @@ namespace CaterpillarPrototype
             tangentSpeed = Mathf.Clamp(tangentSpeed * Mathf.Max(0, 1f - stats.swingDamping * dt), -stats.maxSwingSpeed, stats.maxSwingSpeed);
             if (Mathf.Abs(angle) >= stats.maxSwingAngle && Mathf.Sign(tangentSpeed) == Mathf.Sign(angle)) tangentSpeed = 0;
             float outward = Vector2.Dot(velocity, radial);
-            if (delta.magnitude >= Length) { player.Body.position = anchor + radial * Length; outward = Mathf.Min(outward, !holdLength && Length < stats.maxSilkLength ? stats.silkExtendSpeed : 0f); }
+            if (delta.magnitude >= Length) { player.Body.position = anchor + radial * Length; outward = Mathf.Min(outward, !retractHeld && Length < stats.maxSilkLength ? stats.silkExtendSpeed : 0f); }
             player.Body.linearVelocity = tangent * tangentSpeed + radial * outward;
         }
         private bool RetractSilk()
